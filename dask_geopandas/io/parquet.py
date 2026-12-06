@@ -92,11 +92,12 @@ def read_parquet(*args, **kwargs):
 
     result = read_parquet(*args, engine=GeoArrowEngine, **kwargs)
     # check if spatial partitioning information was stored
-    spatial_partitions = result._meta.attrs.get("spatial_partitions", None)
+    meta = result._meta.copy()
+    spatial_partitions = meta.attrs.pop("spatial_partitions", None)
 
     result = dd.from_graph(
         result.dask,
-        result._meta,
+        meta,
         result.divisions,
         result.__dask_keys__(),
         "read_parquet",

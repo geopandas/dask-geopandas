@@ -260,3 +260,31 @@ def test_read_parquet_meta_is_empty(tmp_path, naturalearth_lowres):
 
     result = dask_geopandas.read_parquet(basedir)
     assert len(result._meta) == 0
+
+
+def test_read_parquet_drop_duplicates_with_spatial_partitions(tmp_path):
+    # Regression test for https://github.com/geopandas/dask-geopandas/issues/327
+    dfs = []
+    n = 5
+    for i in range(3):
+        gs = geopandas.points_from_xy(range(n), range(n), crs=5070)
+        df = geopandas.GeoDataFrame(
+            {"col1": [i] * n, "col2": list(range(n)), "geometry": gs}
+        )
+        dfs.append(dask_geopandas.from_geopandas(df, npartitions=1))
+
+    ddf = dd.concat(dfs)
+    ddf.calculate_spatial_partitions()
+    basedir = tmp_path / "dataset"
+    ddf.to_parquet(basedir)
+
+    result = dask_geopandas.read_parquet(basedir)
+    assert result.spatial_partitions is not None
+    assert "spatial_partitions" not in result._meta.attrs
+
+    deduped = result.drop_duplicates(subset=["col1", "col2"]).compute()
+    expected = ddf.compute().drop_duplicates(subset=["col1", "col2"])
+    assert_geodataframe_equal(
+        deduped.sort_values(["col1", "col2"]).reset_index(drop=True),
+        expected.sort_values(["col1", "col2"]).reset_index(drop=True),
+    )
