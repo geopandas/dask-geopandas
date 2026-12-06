@@ -395,6 +395,9 @@ def to_feather(
         # Not writing index - might as well drop it
         df = df.reset_index(drop=True)
 
+    # Optimize the expression so df._name matches the keys in df's materialized graph
+    df = df.optimize()
+
     # Use df.npartitions to define file-name list
     fs.mkdirs(path, exist_ok=True)
     filenames = [f"part.{i}.feather" for i in range(df.npartitions)]

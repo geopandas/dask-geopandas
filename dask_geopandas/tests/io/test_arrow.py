@@ -229,3 +229,23 @@ def test_read_meta_is_empty(tmp_path, naturalearth_lowres):
 
     result = dask_geopandas.read_feather(basedir)
     assert len(result._meta) == 0
+
+
+@pytest.mark.parametrize("write_index", [True, False])
+def test_to_feather_concat(tmp_path, naturalearth_lowres, write_index):
+    # Regression test for https://github.com/geopandas/dask-geopandas/issues/325
+    df = geopandas.read_file(naturalearth_lowres)
+    dfs = [
+        dask_geopandas.from_geopandas(df.iloc[:60], npartitions=1),
+        dask_geopandas.from_geopandas(df.iloc[60:120], npartitions=1),
+        dask_geopandas.from_geopandas(df.iloc[120:], npartitions=1),
+    ]
+    ddf = dd.concat(dfs)
+
+    basedir = tmp_path / "concat_dataset"
+    ddf.to_feather(basedir, write_index=write_index)
+
+    result = dask_geopandas.read_feather(basedir)
+    assert result.npartitions == 3
+    result_gpd = result.compute().reset_index(drop=True)
+    assert_geodataframe_equal(result_gpd, df.reset_index(drop=True))
