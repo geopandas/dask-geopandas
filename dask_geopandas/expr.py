@@ -654,8 +654,8 @@ class GeoDataFrame(_Frame, dd.DataFrame):
 
         Parameters
         ----------
-        by : string, default None
-            Column whose values define groups to be dissolved. If None,
+        by : string or list of strings, default None
+            Column(s) whose values define groups to be dissolved. If None,
             whole GeoDataFrame is considered a single group.
         aggfunc : function,  string or dict, default "first"
             Aggregation function for manipulation of data associated
@@ -682,6 +682,8 @@ class GeoDataFrame(_Frame, dd.DataFrame):
         if by is None:
             by = lambda x: 0
             drop = [self.geometry.name]
+        elif isinstance(by, list):
+            drop = [*by, self.geometry.name]
         else:
             drop = [by, self.geometry.name]
 

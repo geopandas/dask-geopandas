@@ -818,6 +818,16 @@ class TestDissolve:
         dd_none = self.ddf.dissolve().compute()
         assert_geodataframe_equal(gpd_none, dd_none, check_like=True)
 
+    def test_by_multiple_columns(self):
+        gpd_multi = self.world.dissolve(["continent", "iso_a3"])
+        dd_multi = self.ddf.dissolve(["continent", "iso_a3"]).compute()
+        assert_geodataframe_equal(gpd_multi, dd_multi, check_like=True)
+
+    def test_by_multiple_columns_aggfunc(self):
+        gpd_multi = self.world.dissolve(["continent", "name"], aggfunc="sum")
+        dd_multi = self.ddf.dissolve(["continent", "name"], aggfunc="sum").compute()
+        assert_geodataframe_equal(gpd_multi, dd_multi, check_like=True)
+
 
 class TestSpatialShuffle:
     @pytest.fixture(scope="function", autouse=True)
