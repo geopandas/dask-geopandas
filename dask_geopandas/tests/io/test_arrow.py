@@ -229,3 +229,18 @@ def test_read_meta_is_empty(tmp_path, naturalearth_lowres):
 
     result = dask_geopandas.read_feather(basedir)
     assert len(result._meta) == 0
+
+
+def test_to_feather_concat(tmp_path):
+    import numpy as np
+
+    dfs = []
+    for i in range(3):
+        gs = geopandas.points_from_xy(np.arange(5), np.arange(5), crs=5070)
+        df = geopandas.GeoDataFrame({"data": np.full(5, i), "geometry": gs})
+        dfs.append(dask_geopandas.from_geopandas(df, npartitions=1))
+    ddf = dd.concat(dfs)
+    basedir = tmp_path / "concat_feather"
+    ddf.to_feather(basedir)
+    result = dask_geopandas.read_feather(basedir).compute()
+    assert_geodataframe_equal(result, ddf.compute())

@@ -403,12 +403,12 @@ def to_feather(
     dsk = {}
     name = "to-feather-" + tokenize(df, fs, path, write_index, storage_options)
     part_tasks = []
-    for d, filename in enumerate(filenames):
+    for d, (part_key, filename) in enumerate(zip(df.__dask_keys__(), filenames)):
         dsk[(name, d)] = (
             apply,
             engine.write_partition,
             [
-                (df._name, d),
+                part_key,
                 path,
                 fs,
                 filename,
