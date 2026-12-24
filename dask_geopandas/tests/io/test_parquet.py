@@ -260,3 +260,18 @@ def test_read_parquet_meta_is_empty(tmp_path, naturalearth_lowres):
 
     result = dask_geopandas.read_parquet(basedir)
     assert len(result._meta) == 0
+
+
+def test_project_secondary_geometry_without_primary(tmp_path):
+    df = geopandas.GeoDataFrame(
+        {
+            "points": geopandas.GeoSeries([shapely.Point(0, 0)]),
+            "roads": geopandas.GeoSeries([shapely.LineString([(0, 0), (10, 0)])]),
+        },
+        geometry="points",
+    )
+    path = tmp_path / "features.parquet"
+    df.to_parquet(path)
+    collection = dask_geopandas.read_parquet(path, columns=["roads"])
+    expected = geopandas.read_parquet(path, columns=["roads"])
+    assert_geodataframe_equal(collection.compute(), expected)

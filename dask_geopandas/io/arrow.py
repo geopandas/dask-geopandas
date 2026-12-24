@@ -45,22 +45,25 @@ def _update_meta_to_geodataframe(meta, schema_metadata):
     return meta
 
 
-def _get_partition_bounds(schema_metadata):
-    """
-    Get the partition bounds, if available, for the dataset fragment.
-    """
+def _get_partition_info(schema_metadata):
+    """Get the fragment bounds and the name of a known single-point geometry."""
     if not (schema_metadata and b"geo" in schema_metadata):
-        return None
+        return None, None
 
     metadata = json.loads(schema_metadata[b"geo"].decode("utf-8"))
 
-    # for now only check the primary column (TODO generalize this to follow
-    # the logic of geopandas to fallback to other geometry columns)
     geometry = metadata["primary_column"]
-    bbox = metadata["columns"][geometry].get("bbox", None)
+    column = metadata["columns"][geometry]
+    bbox = column.get("bbox")
     if bbox is None or all(math.isnan(val) for val in bbox):
-        return None
-    return shapely.geometry.box(*bbox)
+        return None, None
+    types = column.get("geometry_types", column.get("geometry_type"))
+    if isinstance(types, str):
+        types = [types]
+    point_only = bool(types) and all(
+        kind in ("Point", "Point Z", "Point M", "Point ZM") for kind in types
+    )
+    return shapely.geometry.box(*bbox), geometry if point_only else None
 
 
 class ArrowDatasetEngine:
@@ -314,9 +317,9 @@ def read_feather(
     meta = _update_meta_to_geodataframe(meta, schema.metadata)
 
     # Construct spatial partitioning information, if available
+    info = [_get_partition_info(frag.physical_schema.metadata) for frag in parts]
     spatial_partitions = geopandas.GeoSeries(
-        [_get_partition_bounds(frag.physical_schema.metadata) for frag in parts],
-        crs=meta.crs,
+        [extent for extent, _ in info], crs=meta.crs
     )
     if spatial_partitions.isna().any():
         spatial_partitions = None
@@ -340,7 +343,9 @@ def read_feather(
         "read_feather",
     )
 
-    result.spatial_partitions = spatial_partitions
+    result._set_partition_info(
+        spatial_partitions, (col == meta.geometry.name for _, col in info)
+    )
     return result
 
 

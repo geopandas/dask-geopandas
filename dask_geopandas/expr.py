@@ -111,12 +111,12 @@ class _Frame(FrameBase, OperatorMethodMixin):
 
     def _rebuild(self, graph, func, args):
         collection = func(graph, *args)
-        collection.spatial_partitions = self.spatial_partitions
+        collection._set_partition_info(self.spatial_partitions, self._point_partitions)
         return collection
 
     def optimize(self, fuse: bool = True):
         result = new_collection(self.expr.optimize(fuse=fuse))
-        result = self._propagate_spatial_partitions(result)
+        result._set_partition_info(self.spatial_partitions, self._point_partitions)
         return result
 
     @property
@@ -140,6 +140,21 @@ class _Frame(FrameBase, OperatorMethodMixin):
                     f"got {len(value)} instead."
                 )
         self._spatial_partitions = value
+        self._partition_types = None
+
+    @property
+    def _point_partitions(self):
+        # Dask may replace the expression in place after a geometry assignment.
+        if self._partition_types is not None and self._partition_types[0] == self._name:
+            return self._partition_types[1]
+        return None
+
+    def _set_partition_info(self, bounds, points):
+        self.spatial_partitions = bounds
+        if bounds is not None and points is not None:
+            flags = tuple(points)
+            if len(flags) == len(bounds) and any(flags):
+                self._partition_types = (self._name, flags)
 
     @property
     def _args(self):
@@ -198,17 +213,23 @@ class _Frame(FrameBase, OperatorMethodMixin):
 
     def calculate_spatial_partitions(self):
         """Calculate spatial partitions"""
+
         # TEMP method to calculate spatial partitions for testing, need to
         # add better methods (set_partitions / repartition)
-        parts = geopandas.GeoSeries(
-            self.map_partitions(
-                lambda part: shapely.convex_hull(
-                    shapely.geometrycollections(np.asarray(part.geometry))
-                )
-            ).compute(),
-            crs=self.crs,
-        ).reset_index(drop=True)
-        self.spatial_partitions = parts
+        def partition_info(part):
+            geometries = np.asarray(part.geometry)
+            extent = shapely.convex_hull(shapely.geometrycollections(geometries))
+            # Missing geometries never match a spatial join; a MultiPoint can
+            # have an unmatched component outside the right-hand geometry.
+            point_only = not len(geometries) or (
+                shapely.get_type_id(geometries[0]) <= 0
+                and (shapely.get_type_id(geometries) <= 0).all()
+            )
+            return pd.Series([(extent, point_only)], dtype=object)
+
+        info = self.map_partitions(partition_info, meta=(None, object)).compute()
+        extents = geopandas.GeoSeries([extent for extent, _ in info], crs=self.crs)
+        self._set_partition_info(extents, (points for _, points in info))
 
     def _propagate_spatial_partitions(self, new_object):
         """
@@ -264,7 +285,9 @@ class _Frame(FrameBase, OperatorMethodMixin):
         """
         self_copy = super().copy()
         if self.spatial_partitions is not None:
-            self_copy.spatial_partitions = self.spatial_partitions.copy()
+            self_copy._set_partition_info(
+                self.spatial_partitions.copy(), self._point_partitions
+            )
         return self_copy
 
     @property

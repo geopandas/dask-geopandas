@@ -64,6 +64,19 @@ def sjoin(left, right, how="inner", predicate="intersects", **kwargs):
     # https://github.com/dask/dask-expr/issues/1129
     left = left.optimize()
     right = right.optimize()
+    left_points = left._point_partitions
+    contained = predicate in ("within", "covered_by")
+    # These predicates all require actual contact, so a matching single
+    # Point must lie inside both partition bounds.
+    point_contact = predicate in (
+        "contains",
+        "contains_properly",
+        "covers",
+        "crosses",
+        "intersects",
+        "overlaps",
+        "touches",
+    )
 
     name = "sjoin-" + tokenize(left, right, how, predicate)
     meta = geopandas.sjoin(left._meta, right._meta, how=how, predicate=predicate)
@@ -103,10 +116,13 @@ def sjoin(left, right, how="inner", predicate="intersects", **kwargs):
         # partitions
         if using_spatial_partitions:
             lr = left.spatial_partitions.iloc[part_left]
-            rr = right.spatial_partitions.iloc[part_right]
-            # extent = lr.intersection(rr).buffer(buffer).intersection(lr.union(rr))
-            extent = lr.intersection(rr)
-            new_spatial_partitions.append(extent)
+            # An inner join retains the whole left geometry, not just the
+            # part that intersects the right geometry.
+            if contained or (
+                point_contact and left_points is not None and left_points[part_left]
+            ):
+                lr = lr.intersection(right.spatial_partitions.iloc[part_right])
+            new_spatial_partitions.append(lr)
 
     divisions = [None] * (len(dsk) + 1)
     graph = HighLevelGraph.from_collections(name, dsk, dependencies=[left, right])
@@ -118,5 +134,8 @@ def sjoin(left, right, how="inner", predicate="intersects", **kwargs):
         new_spatial_partitions = None
 
     result = from_graph(graph, meta, divisions, dsk.keys(), "sjoin")
-    result.spatial_partitions = new_spatial_partitions
+    output_points = (
+        None if left_points is None else (left_points[i] for i in parts_left)
+    )
+    result._set_partition_info(new_spatial_partitions, output_points)
     return result
